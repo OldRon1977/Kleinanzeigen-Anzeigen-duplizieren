@@ -164,7 +164,7 @@ describe('smartRepublish auf der echten Bearbeiten-Seite', () => {
 
         // Navigation nach dem Speichern: derselbe Tab, neue Seite
         setPage('/p-anzeige-aufgeben-bestaetigung.html?adId=2000000001');
-        document.body.innerHTML = '<div>Anzeige aufgegeben</div>';
+        document.body.innerHTML = fixture('bestaetigung-ok.html');
         document.head.innerHTML = '';
         await handleConfirmationPage();
 
@@ -255,7 +255,7 @@ describe('duplicateAd auf der echten Bearbeiten-Seite', () => {
         loadEditPage('#duplicate');
         await duplicateAd();
         setPage('/p-anzeige-aufgeben-bestaetigung.html');
-        document.body.innerHTML = '';
+        document.body.innerHTML = fixture('bestaetigung-ok.html');
         await handleConfirmationPage();
         expect(localStorage.getItem('ka-duplicate-result-' + AD)).toBe('ok');
         expect(deleteCalls()).toEqual([]);
@@ -287,7 +287,7 @@ describe('init: welche Seite welchen Ablauf startet', () => {
     it('auf der Bestätigungsseite wird der Löschauftrag ausgeführt', async () => {
         setPage('/p-anzeige-aufgeben-bestaetigung.html');
         document.head.innerHTML = '';
-        document.body.innerHTML = '';
+        document.body.innerHTML = fixture('bestaetigung-ok.html');
         sessionStorage.setItem('ka-delete-after-create', JSON.stringify({ v: AD, ts: Date.now() }));
         sessionStorage.setItem('ka-batch-original-adid', JSON.stringify({ v: AD, ts: Date.now() }));
         init();

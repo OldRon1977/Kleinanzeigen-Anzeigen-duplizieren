@@ -2,6 +2,11 @@
 
 Hauptscript (`kleinanzeigen-duplizieren.user.js`) und Helper (`helper.user.js`) haben getrennte Versionsnummern.
 
+## 3.12.2 — Dezember 2026
+
+- Behoben: Fehlerseite unter der Adresse der Bestätigungsseite löste die Löschung des Originals aus
+- Behoben: Antwort auf das Löschen wird ausgewertet; meldet der Server die Anzeige nicht als gelöscht, kommt der Hinweis, dass das Original noch steht
+
 ## 3.12.1 — November 2026
 
 - Behoben: Original wurde nach "Smart neu einstellen" nicht gelöscht, wenn die Bestätigungsseite kein CSRF-Token im DOM hat (Firefox); Token kommt jetzt aus `/m-mein-profil.json` (#86)

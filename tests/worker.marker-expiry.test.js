@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { fixture } from './fixtures.js';
 import worker from '../kleinanzeigen-duplizieren.user.js';
 
 const { CONFIG, writeVorgangMarker, readVorgangMarker, handleConfirmationPage } = worker;
@@ -20,7 +21,7 @@ beforeEach(() => {
     sessionStorage.clear();
     localStorage.clear();
     document.head.innerHTML = '<meta name="_csrf" content="tok-123">';
-    document.body.innerHTML = '';
+    document.body.innerHTML = fixture('bestaetigung-ok.html');
     CONFIG.DELETE_WAIT_AFTER_CREATE_MS = 0;
     global.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
 });

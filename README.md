@@ -86,9 +86,9 @@ Die geladene Liste wird 90 Sekunden zwischengespeichert und nach einem Batch, ei
 
 1. Das Script sichert die Anzeige als Recovery-Snapshot.
 2. Es speichert das Formular als neue Anzeige. Das Original bleibt unverändert.
-3. Erst auf der Bestätigungsseite – sie beweist, dass die neue Anzeige existiert – löscht es das Original.
+3. Erst wenn die Bestätigungsseite die neue Anzeige bestätigt, löscht es das Original. Zeigt Kleinanzeigen dort eine Fehlerseite, wird nichts gelöscht.
 
-Bricht der Vorgang vorher ab, wird nichts gelöscht. Scheitert nur das Löschen, stehen beide Anzeigen online; der Batch nennt die ID zum Löschen von Hand. Der Löschauftrag liegt im Speicher des Tabs, wird bei einem Abbruch entfernt und verfällt nach zehn Minuten.
+Bricht der Vorgang vorher ab, wird nichts gelöscht. Scheitert nur das Löschen oder bestätigt Kleinanzeigen es nicht, stehen beide Anzeigen online; der Batch nennt die ID zum Löschen von Hand. Der Löschauftrag liegt im Speicher des Tabs, wird bei einem Abbruch entfernt und verfällt nach zehn Minuten.
 
 ### Recovery-Snapshots
 
@@ -172,6 +172,8 @@ Auf allen Seiten von kleinanzeigen.de blendet es Werbung aus: Seitenbanner, Bill
 **Löschen schlägt fehl**:
 - Sitzung abgelaufen → neu anmelden.
 - "CSRF-Token nicht ermittelbar (Timeout)": `/m-mein-profil.json` hat nicht innerhalb von 8 Sekunden geantwortet. Nichts wurde gelöscht. Kurz warten, erneut versuchen.
+- "Neue Anzeige nicht bestätigt" bzw. `create_unconfirmed` im Batch: Statt der Bestätigung kam eine Fehlerseite. Das Original wurde nicht gelöscht. In "Meine Anzeigen" nachsehen, ob die neue Anzeige trotzdem angelegt wurde, dann erneut versuchen.
+- "Löschen vom Server abgelehnt" / "nicht bestätigt" in der Konsole: Die neue Anzeige steht. Original in "Meine Anzeigen" prüfen und bei Bedarf von Hand löschen.
 - "Timeout beim Löschen": Der Löschauftrag kam nicht innerhalb von 8 Sekunden zurück. Ob gelöscht wurde, zeigt "Meine Anzeigen".
 
 **Upsell-Popup blockiert den Vorgang**: Seite neu laden und erneut versuchen. In der Konsole (F12) nach `[KA-Script] Popup erkannt` suchen.
