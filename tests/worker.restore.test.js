@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { fixture } from './fixtures.js';
 import worker from '../kleinanzeigen-duplizieren.user.js';
 
 const {
@@ -659,6 +660,7 @@ describe('handleRestorePages', () => {
 describe('Bestaetigungs-Seite nach einer Wiederherstellung', () => {
     it('loescht den Snapshot und meldet ok an den Helper', async () => {
         setPage('/p-anzeige-aufgeben-bestaetigung.html');
+        document.body.innerHTML = fixture('bestaetigung-ok.html');
         await batchPutSnapshot(snapshot());
         sessionStorage.setItem(RESTORE_PENDING_KEY, JSON.stringify({ v: '3505764979', ts: Date.now() }));
 
@@ -671,6 +673,7 @@ describe('Bestaetigungs-Seite nach einer Wiederherstellung', () => {
 
     it('gilt nach 20 Minuten Pruefen noch, nach Ablauf der Helper-Wartezeit nicht mehr', async () => {
         setPage('/p-anzeige-aufgeben-bestaetigung.html');
+        document.body.innerHTML = fixture('bestaetigung-ok.html');
         await batchPutSnapshot(snapshot());
         sessionStorage.setItem(RESTORE_PENDING_KEY, JSON.stringify({ v: '3505764979', ts: Date.now() - 20 * 60 * 1000 }));
         await handleConfirmationPage();
@@ -687,6 +690,7 @@ describe('Bestaetigungs-Seite nach einer Wiederherstellung', () => {
 
     it('laesst fremde Snapshots in Ruhe, wenn kein Pending-Marker steht', async () => {
         setPage('/p-anzeige-aufgeben-bestaetigung.html');
+        document.body.innerHTML = fixture('bestaetigung-ok.html');
         await batchPutSnapshot(snapshot());
 
         await handleConfirmationPage();

@@ -115,6 +115,7 @@ Der Helper liest den Code als `raw.slice(6).split(':')[0]`; Doppelpunkte im Deta
 | `error:precondition_failed:<sub>` | Speichern-Button (`save_button_missing`) oder adId-Feld (`adid_input_missing`) fehlt. Nichts geändert | Preflight in `smartRepublish()` |
 | `error:snapshot_failed:<text>` | Snapshot gescheitert, nichts gespeichert | `buildSnapshot()`/`batchPutSnapshot()` |
 | `error:save_failed:not_deleted` | Neue Anzeige nicht angelegt, Original steht | Referenzen nicht auflösbar; Batch-Watchdog; Fehler nach `phase === 'save_clicked'` |
+| `error:create_unconfirmed:not_deleted` | Bestätigungsadresse zeigt keine Bestätigung (z. B. Fehlerseite); Neuanlage offen, Original nicht gelöscht | `handleUnconfirmedCreation()` |
 | `error:exception:<message>` | Sonstiger Fehler vor dem Speichern (`phase` `init` oder `snapshot_done`) | Catch-Block |
 
 Nur im Helper erzeugt, nicht über localStorage: `timeout` (kein Wert innerhalb `RESULT_WAIT_TIMEOUT_MS`), `popup_blocked` (kein Tab zu öffnen).
@@ -128,8 +129,8 @@ Der Helper versteht außerdem `error:save_failed:delete_ok` und `error:save_fail
 ## Ablauf Neu-Einstellen
 
 1. `smartRepublish()`: Preflight, Snapshot, `adId`-Feld neutralisieren, Marker setzen, Speichern klicken. Das Original bleibt.
-2. Bestätigungsseite erreicht = neue Anzeige existiert. `handleConfirmationPage()` entfernt die Marker, wartet `DELETE_WAIT_AFTER_CREATE_MS`, löscht das Original (`deleteAd`) und schreibt `ok` bzw. `ok:delete_failed`.
-3. Kein Erreichen der Bestätigungsseite → nichts gelöscht.
+2. Bestätigungsseite mit Bestätigungsinhalt (`isConfirmationContent()`) = neue Anzeige existiert. `handleConfirmationPage()` entfernt die Marker, wartet `DELETE_WAIT_AFTER_CREATE_MS`, löscht das Original (`deleteAd`) und schreibt `ok` bzw. `ok:delete_failed`. `deleteAd` wertet die Antwort aus: ID unter `error` oder nicht in `success` = `ok:delete_failed`.
+3. Bestätigungsseite nicht erreicht oder ohne Bestätigungsinhalt → nichts gelöscht.
 
 ## Zwischenspeicher der Anzeigenliste (Helper)
 

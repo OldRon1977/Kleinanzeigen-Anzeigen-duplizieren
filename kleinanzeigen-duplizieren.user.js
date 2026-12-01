@@ -5,7 +5,7 @@
 // @icon          https://www.kleinanzeigen.de/favicon.ico
 // @copyright     2026
 // @license       MIT
-// @version       3.12.1
+// @version       3.12.2
 // @author        OldRon1977
 // @credits       J05HI - Original-Gist, Grundlage des Projekts: https://gist.github.com/J05HI/9f3fc7a496e8baeff5a56e0c1a710bb5
 // @credits       karlvonbonin - Wiederherstellen aus Sicherung: Formular "Anzeige aufgeben" aus dem Snapshot befuellen (PR #74)
@@ -28,7 +28,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '3.12.1'; // wird von scripts/build.js synchron zu package.json gehalten
+    const SCRIPT_VERSION = '3.12.2'; // wird von scripts/build.js synchron zu package.json gehalten
 
     // === KONSTANTEN ===
     const CONFIG = {
@@ -491,6 +491,23 @@
         return data.csrfToken;
     }
 
+    // Eine 2xx-Antwort kann die Anzeige unter `error` fuehren. Eine Antwort
+    // ohne `success`- und `error`-Liste gilt weiter als Erfolg.
+    function assertDeleteConfirmed(adId, data) {
+        if (!data || typeof data !== 'object') return;
+        const hasId = function (list) {
+            return list.some(function (x) {
+                return String(x !== null && typeof x === 'object' ? x.id : x) === String(adId);
+            });
+        };
+        if (Array.isArray(data.error) && hasId(data.error)) {
+            throw new Error('Löschen vom Server abgelehnt');
+        }
+        if (Array.isArray(data.success) && !hasId(data.success)) {
+            throw new Error('Löschen vom Server nicht bestätigt');
+        }
+    }
+
     async function deleteAd(adId) {
         if (!adId || !/^\d{1,20}$/.test(adId)) {
             throw new Error('Ungültige Anzeigen-ID');
@@ -530,8 +547,10 @@
                 throw new Error(`HTTP ${response.status}`);
             }
 
+            const data = await response.json();
+            assertDeleteConfirmed(adId, data);
             logger.log('Anzeige erfolgreich gelöscht');
-            return await response.json();
+            return data;
 
         } catch (error) {
             clearTimeout(timeout);
@@ -1881,15 +1900,52 @@
         showNotification('Duplikations-Buttons bereit!', 'success');
     }
 
+    // Unter der Adresse der Bestaetigungs-Seite liefert Kleinanzeigen auch eine
+    // Fehlerseite (HTTP 500, Titel "Fehler | 400", H1 "Fehler [400]", kein
+    // <main>). `.outcomebox-error` taugt nicht: die echte Bestaetigung enthaelt
+    // sie als versteckten Browser-Hinweis (#browser-unsupported-warning).
+    // Nur der Inhalt beweist, dass die neue Anzeige existiert.
+    function isConfirmationContent(doc) {
+        const headings = Array.prototype.slice.call(doc.querySelectorAll('h1'));
+        if (/^\s*fehler/i.test(doc.title) ||
+            headings.some(function (h) { return /^\s*fehler/i.test(h.textContent); })) return false;
+        return !!doc.querySelector('#pstad-cnfrm-contentbx, main h1');
+    }
+
+    // Keine bestaetigte Neuanlage: nichts loeschen, Snapshots unangetastet.
+    // Duplikat und Wiederherstellung werden nicht als erledigt gemeldet; der
+    // Pending-Marker der Wiederherstellung bleibt stehen.
+    function handleUnconfirmedCreation() {
+        const origAdId = readVorgangMarker('ka-batch-original-adid');
+        const manualMode = sessionStorage.getItem('ka-manual-mode') === '1';
+        const hadTask = !!(origAdId || readVorgangMarker('ka-delete-after-create'));
+        try {
+            sessionStorage.removeItem('ka-duplicate-adid');
+            sessionStorage.removeItem('ka-batch-original-adid');
+            sessionStorage.removeItem('ka-manual-mode');
+            sessionStorage.removeItem('ka-delete-after-create');
+        } catch (e) {}
+        logger.error('Bestaetigungs-Seite ohne Bestaetigung, nichts geloescht', { titel: document.title });
+        if (hadTask) {
+            showNotification('Neue Anzeige nicht bestätigt - das Original wurde nicht gelöscht. Bitte "Meine Anzeigen" prüfen.', 'error');
+        }
+        if (origAdId && !manualMode) batchSetResult(origAdId, 'error:create_unconfirmed:not_deleted');
+    }
+
     /**
      * Bestaetigungs-Seite nach erfolgreicher Neuanlage.
      *
-     * Dass diese Seite ueberhaupt erreicht wurde, IST der Beweis, dass die neue
-     * Anzeige serverseitig existiert. Deshalb faellt hier die Loeschung des
+     * Zeigt die Seite die Bestaetigung (isConfirmationContent), existiert die
+     * neue Anzeige serverseitig. Deshalb faellt hier die Loeschung des
      * Originals -- und nur hier. Fehlt der Marker, wird nichts geloescht.
      */
     async function handleConfirmationPage() {
         try {
+            if (!isConfirmationContent(document)) {
+                handleUnconfirmedCreation();
+                return;
+            }
+
             // Duplikat via Helper: 'ok' signalisieren, damit der Helper den
             // Worker-Tab schliesst (kein Original zu loeschen, kein Snapshot).
             const dupAdId = sessionStorage.getItem('ka-duplicate-adid');
@@ -2031,7 +2087,7 @@
         module.exports = {
             CONFIG, getExponentialBackoffWait, readFormFields, getAdFormRoot, collectImageUrls, fetchAsBlob,
             injectSiteAdBlockerStyles,
-            handleConfirmationPage,
+            handleConfirmationPage, isConfirmationContent,
             deleteAd, resolveCsrfToken,
             startSaveWatchdog,
             writeVorgangMarker, readVorgangMarker,
