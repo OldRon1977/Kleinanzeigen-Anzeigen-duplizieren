@@ -1,7 +1,7 @@
 {
   "name": "kleinanzeigen-anzeigen-duplizieren",
   "version": "3.13.0",
-  "helperVersion": "1.18.0",
+  "helperVersion": "1.19.0",
   "description": "Userscripts für kleinanzeigen.de: Anzeigen duplizieren, neu einstellen, sichern und wiederherstellen",
   "main": "kleinanzeigen-duplizieren.user.js",
   "scripts": {

@@ -15,7 +15,7 @@ Zwei Userscripts für Tampermonkey, die auf kleinanzeigen.de Anzeigen dupliziere
 - **Auswahl sichern**: ausgewählte Anzeigen samt Bildern als ZIP speichern, ohne sie zu ändern
 - **Verlängern**: ausgewählte Anzeigen kostenlos verlängern
 - **Wiederherstellen**: verlorene Anzeige aus Snapshot oder ZIP ins Formular "Anzeige aufgeben" eintragen; abgeschickt wird von Hand
-- **Textbausteine**: gespeicherte Absätze per Klick ans Ende der Beschreibung anhängen
+- **Textbausteine**: gespeicherte Absätze per Klick ans Ende der Beschreibung anhängen, auch für mehrere ausgewählte Anzeigen auf einmal
 - **Banner- und Werbeblocker**: blendet Upsell-Optionen, Upsell-Popups und Werbung aus
 
 ## Installation
@@ -66,6 +66,8 @@ Auf der Bearbeiten-Seite und im Formular "Anzeige aufgeben" steht unten links de
 - **Verwalten …** in der Liste öffnet die Pflege: Name und Text je Baustein, hinzufügen, entfernen. Erst **Speichern** übernimmt die Änderungen. Ohne Bausteine öffnet der Knopf direkt die Pflege.
 - Die Bausteine liegen im `localStorage` von www.kleinanzeigen.de in diesem Browser (Schlüssel `ka-textbausteine`). Browserdaten löschen entfernt sie.
 
+Für mehrere vorhandene Anzeigen auf einmal: siehe [Textbaustein in die Auswahl einfügen](#textbaustein-in-die-auswahl-einfügen).
+
 ### Auf "Meine Anzeigen"
 
 Neben jedem "Bearbeiten"-Link stehen **Duplizieren** und **Smart neu einstellen**. Ein Klick öffnet die Bearbeiten-Seite in einem neuen Tab und führt die Aktion dort aus; nach Erfolg schließt sich der Tab.
@@ -115,6 +117,16 @@ Vor dem ersten Request lädt das Script die Anzeigenliste neu und prüft jede An
 
 Kleinanzeigen verlängert um 60 Tage ab dem bisherigen Ende. Das Alter der Anzeige läuft weiter, anders als beim Neu-Einstellen. Anzeigen mit gebuchtem Paket außer dem Basispaket zeigt Kleinanzeigen ohne Verlängern-Knopf. Das Script lädt dazu vor dem Lauf die Paketliste und überspringt diese Anzeigen ("übersprungen (Paket gebucht)"). Lässt sich die Paketliste nicht laden, verlängert es wie die Seite ohne diese Prüfung und nennt das im Abschluss. "verlängerbar (N)" zählt solche Anzeigen noch mit.
 
+### Textbaustein in die Auswahl einfügen
+
+Im Auswahl-Fenster steht unter der Liste die Zeile **Textbaustein**: Baustein wählen, Anzeigen anhaken, **In Auswahl einfügen (N)**. Nach einer Rückfrage mit dem Text läuft je Anzeige:
+
+1. Der Helper lädt die Bearbeiten-Seite im Hintergrund und prüft die Beschreibung. Steht der Text schon drin oder würde sie länger als 4000 Zeichen, wird die Anzeige übersprungen.
+2. Sonst öffnet er die Bearbeiten-Seite in einem Tab. Das Hauptscript hängt den Text an und speichert die bestehende Anzeige.
+3. Erst die Bestätigungsseite "Deine Änderungen gehen bald online" für genau diese Anzeige gilt als Erfolg; dann schließt der Tab.
+
+Zwischen zwei Tabs liegen 3–8 Sekunden. **Stop** beendet nach der laufenden Anzeige. Es wird nichts gelöscht und keine Anzeige neu angelegt; Laufzeit und Enddatum bleiben. In "Meine Anzeigen" rücken bearbeitete Anzeigen nach oben. Angelegt werden die Bausteine auf der Bearbeiten-Seite (**Textbaustein** → **Verwalten …**).
+
 ### Auswahl sichern (ZIP)
 
 **"Auswahl sichern (ZIP)"** im Auswahl-Fenster sichert die angehakten Anzeigen, ohne sie zu ändern. Es gilt dieselbe Auswahl wie für Start. Das Script holt je Anzeige die Bearbeiten-Seite im Hintergrund (1–2 Sekunden Abstand, kein Tab); **Stop** beendet nach der laufenden Anzeige. Am Ende lädt **ZIP herunterladen** die Datei.
@@ -156,7 +168,7 @@ Auf allen Seiten von kleinanzeigen.de blendet es Werbung aus: Seitenbanner, Bill
 
 ### Seiten
 
-- `p-anzeige-bearbeiten.html*` – Hauptscript: Buttons, Duplizieren, Neu-Einstellen, Textbausteine
+- `p-anzeige-bearbeiten.html*` – Hauptscript: Buttons, Duplizieren, Neu-Einstellen, Textbausteine; mit Auftrag `#kaText=<id>` Baustein anhängen und speichern
 - `p-anzeige-aufgeben-bestaetigung.html*` – Hauptscript: Original löschen, Ergebnis an den Helper melden
 - `p-anzeige-aufgeben.html*`, `p-anzeige-aufgeben-schritt2.html*` – Hauptscript, nur mit Auftrag `#kaRestore=<adId>`: Formular aus dem Snapshot befüllen
 - `p-anzeige-aufgeben-schritt2.html*` – Hauptscript: Textbausteine
@@ -168,7 +180,7 @@ Auf allen Seiten von kleinanzeigen.de blendet es Werbung aus: Seitenbanner, Bill
 - `POST /m-anzeigen-loeschen.json?ids={adId}` – Original löschen (Hauptscript)
 - `GET /m-meine-anzeigen-verwalten.json?pageNum={n}&sort=DEFAULT` – Anzeigenliste, höchstens 20 Seiten (Helper)
 - `GET /m-einstellungen-bearbeiten.json` – Anzeigenkontingent, Feld `newAdCount` (Helper)
-- `GET /p-anzeige-bearbeiten.html?adId={adId}` – Bearbeiten-Seite für "Auswahl sichern", nur lesend (Helper)
+- `GET /p-anzeige-bearbeiten.html?adId={adId}` – Bearbeiten-Seite für "Auswahl sichern" und die Vorprüfung beim Textbaustein, nur lesend (Helper)
 - `POST /m-anzeigen-verlaengern.json?ids={adId}` mit Header `X-CSRF-TOKEN` – kostenlos verlängern, eine Anzeige je Request (Helper)
 - `GET /m-mein-profil.json` – CSRF-Token, Feld `csrfToken`: zum Löschen des Originals, wenn keines im DOM steht (Hauptscript), und für das Verlängern (Helper)
 - `GET /m-access-token.json` – Zugriffstoken im Antwort-Header `Authorization` (Helper)

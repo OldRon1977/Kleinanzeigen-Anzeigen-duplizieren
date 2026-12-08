@@ -70,6 +70,9 @@
         POPUP_POLL_TIMEOUT_MS: 30000,
         POPUP_RECLICK_COOLDOWN_MS: 1000,
         SAVE_WATCHDOG_TIMEOUT_MS: 45000,
+        // Pause zwischen Einfuegen des Textbausteins und der Pruefung, ob er
+        // noch im Feld steht (Auftrag #kaText=).
+        TEXT_SETTLE_MS: 500,
         // Gleichzeitige Bild-Downloads beim Snapshot. Bewusst niedrig: mehr
         // bringt kaum noch etwas (der Browser deckelt Verbindungen pro Host
         // ohnehin) und soll nicht nach einem Download-Sturm aussehen. Vier
@@ -2262,6 +2265,109 @@
         return overlay;
     }
 
+    // === TEXTBAUSTEIN PER AUFTRAG (Helper, #kaText=<id>) ===
+    // Der Helper oeffnet die Bearbeiten-Seite mit #kaText=<Baustein-ID>. Das
+    // Script haengt den Baustein an und speichert. Gespeichert wird die
+    // BESTEHENDE Anzeige: das adId-Feld bleibt unangetastet. Ergebnis per
+    // localStorage ka-text-result-<adId>; 'ok' schreibt erst die Bestaetigung
+    // der Bearbeitung (edited=true, passende adId).
+    const TEXT_HASH_PREFIX = '#kaText=';
+    const TEXT_MARKER_KEY = 'ka-text-adid';
+    const LS_TEXT_RESULT_PREFIX = 'ka-text-result-';
+
+    function textSnippetIdFromHash(hash) {
+        if (!hash || hash.indexOf(TEXT_HASH_PREFIX) !== 0) return null;
+        let id = hash.slice(TEXT_HASH_PREFIX.length);
+        try { id = decodeURIComponent(id); } catch (e) { return null; }
+        return /^[A-Za-z0-9_-]{1,40}$/.test(id) ? id : null;
+    }
+
+    function setTextResult(adId, value) {
+        try { localStorage.setItem(LS_TEXT_RESULT_PREFIX + adId, value); }
+        catch (e) { logger.warn('localStorage write fehlgeschlagen', e); }
+    }
+
+    async function insertSnippetAndSave(snippetId) {
+        const adId = getUrlAdId();
+        if (!adId) {
+            logger.error('Textbaustein-Auftrag ohne adId in der Adresse');
+            return;
+        }
+        const fail = function (value, message) {
+            logger.error('Textbaustein nicht gespeichert', { adId: adId, result: value });
+            setTextResult(adId, value);
+            showLoadingSpinner(false);
+            showNotification(message, 'error');
+        };
+        try {
+            try { localStorage.removeItem(LS_TEXT_RESULT_PREFIX + adId); } catch (e) {}
+            const snippet = loadSnippets().filter(function (s) { return s.id === snippetId; })[0];
+            if (!snippet) return fail('error:snippet_missing', 'Textbaustein nicht gefunden.');
+
+            showLoadingSpinner();
+            let saveBtn = await waitForElement(findSaveButton, 10000);
+            if (!saveBtn) return fail('error:precondition_failed:save_button_missing', 'Speichern-Knopf nicht gefunden.');
+            let field = await waitForElement(function () { return findDescriptionField(document); }, 10000);
+            if (!field) return fail('error:precondition_failed:description_missing', 'Beschreibung nicht gefunden.');
+
+            await awaitFormReady();
+            if (!saveBtn.isConnected) saveBtn = await waitForElement(findSaveButton, 5000);
+            if (!field.isConnected) field = await waitForElement(function () { return findDescriptionField(document); }, 5000);
+            if (!saveBtn || !field) return fail('error:precondition_failed:form_gone', 'Formular nach dem Laden nicht auffindbar.');
+
+            // Ohne adId-Feld mit dieser ID waere das Speichern eine Neuanlage.
+            const idInput = findAdIdInput(document, adId);
+            if (!idInput || idInput.value !== adId || !idInput.getAttribute('name')) {
+                logger.error('adId-Feld fehlt', describeAdIdLookup(document, adId));
+                return fail('error:precondition_failed:adid_input_missing', 'adId-Feld fehlt - nichts gespeichert.');
+            }
+
+            const r = insertSnippet(field, snippet);
+            if (r.status === 'already_present') {
+                showLoadingSpinner(false);
+                setTextResult(adId, 'ok:already_present');
+                return;
+            }
+            if (r.status === 'too_long') return fail('error:too_long:' + r.length, 'Beschreibung wäre zu lang (' + r.length + ' von ' + r.max + ' Zeichen).');
+            if (r.status !== 'inserted') return fail('error:precondition_failed:description_missing', 'Beschreibung nicht gefunden.');
+
+            // Ein Re-Render direkt nach dem Setzen darf den Text nicht
+            // verworfen haben; sonst wuerde ohne ihn gespeichert.
+            await delay(CONFIG.TEXT_SETTLE_MS);
+            const current = findDescriptionField(document);
+            if (!current || !descriptionContainsSnippet(current.value, snippet.text)) {
+                return fail('error:insert_lost', 'Eingefügter Text wurde vom Formular verworfen - nichts gespeichert.');
+            }
+            if (!saveBtn.isConnected) saveBtn = findSaveButton();
+            if (!saveBtn) return fail('error:precondition_failed:save_button_missing', 'Speichern-Knopf nicht gefunden.');
+
+            writeVorgangMarker(TEXT_MARKER_KEY, adId);
+            startPopupDismisser();
+            logger.log('Textbaustein eingefuegt, speichere', { adId: adId, laenge: r.length });
+            saveBtn.click();
+            setTimeout(function () {
+                if (!isEditPage()) return;
+                try { sessionStorage.removeItem(TEXT_MARKER_KEY); } catch (e) {}
+                fail('error:save_failed', 'Speichern scheint fehlgeschlagen - bitte Seite prüfen.');
+            }, CONFIG.SAVE_WATCHDOG_TIMEOUT_MS);
+        } catch (e) {
+            try { sessionStorage.removeItem(TEXT_MARKER_KEY); } catch (e2) {}
+            fail('error:exception:' + (e && e.message ? e.message : String(e)), 'Fehler: ' + (e && e.message ? e.message : e));
+        }
+    }
+
+    // Bestaetigungs-Seite: gehoert sie zum Textbaustein-Auftrag dieses Tabs?
+    // 'ok' nur bei Bestaetigung einer Bearbeitung derselben Anzeige.
+    function reportTextResultOnConfirmation() {
+        const adId = readVorgangMarker(TEXT_MARKER_KEY);
+        if (!adId) return;
+        try { sessionStorage.removeItem(TEXT_MARKER_KEY); } catch (e) {}
+        const ok = isEditConfirmation(document, window.location.search) &&
+            isConfirmationContent(document) && getUrlAdId() === adId;
+        setTextResult(adId, ok ? 'ok' : 'error:save_unconfirmed');
+        logger.log('Textbaustein-Auftrag: Bestaetigungs-Seite', { adId: adId, ok: ok });
+    }
+
     // === BUTTONS ERSTELLEN (Floating Toolbar, außerhalb React-DOM) ===
     let buttonCreateRetries = 0;
     const TOOLBAR_ID = 'ka-floating-toolbar';
@@ -2398,6 +2504,7 @@
      */
     async function handleConfirmationPage() {
         try {
+            reportTextResultOnConfirmation();
             if (isEditConfirmation(document, window.location.search)) {
                 logger.log('Bestaetigung einer Bearbeitung, keine Neuanlage');
                 handleUnconfirmedCreation();
@@ -2534,6 +2641,9 @@
             } else if (hash === '#duplicate') {
                 logger.log('Duplizieren via Helper erkannt');
                 duplicateAd();
+            } else if (textSnippetIdFromHash(hash)) {
+                logger.log('Textbaustein-Auftrag via Helper erkannt');
+                insertSnippetAndSave(textSnippetIdFromHash(hash));
             } else {
                 createButtons();
                 createSnippetBar();
@@ -2576,7 +2686,9 @@
             SNIPPET_STORAGE_KEY, SNIPPET_BAR_ID, SNIPPET_DIALOG_ID, DESCRIPTION_MAX_LENGTH,
             loadSnippets, saveSnippets, descriptionContainsSnippet, appendSnippetText,
             findDescriptionField, insertSnippet, insertSnippetWithFeedback,
-            createSnippetBar, openSnippetMenu, closeSnippetMenu, openSnippetManager
+            createSnippetBar, openSnippetMenu, closeSnippetMenu, openSnippetManager,
+            TEXT_HASH_PREFIX, TEXT_MARKER_KEY, LS_TEXT_RESULT_PREFIX,
+            textSnippetIdFromHash, insertSnippetAndSave, reportTextResultOnConfirmation
         };
         return; // im Test-Kontext keine Initialisierung/Timer
     }
