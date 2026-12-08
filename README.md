@@ -1,9 +1,9 @@
 # Kleinanzeigen – Anzeigen duplizieren und neu einstellen
 
-Zwei Userscripts für Tampermonkey, die auf kleinanzeigen.de Anzeigen duplizieren, neu einstellen, sichern und wiederherstellen.
+Zwei Userscripts für Tampermonkey, die auf kleinanzeigen.de Anzeigen duplizieren, neu einstellen, sichern und wiederherstellen und Textbausteine in Beschreibungen einfügen.
 
 - **Hauptscript** (`kleinanzeigen-duplizieren.user.js`): arbeitet auf der Bearbeiten-Seite einer Anzeige, auf der Bestätigungsseite und auf "Anzeige aufgeben" (Formular: Textbausteine; Wiederherstellen nur mit Auftrag). Auf allen anderen Seiten blendet es nur Werbung aus.
-- **Helper** (`helper.user.js`): arbeitet auf "Meine Anzeigen" – Buttons je Anzeige, Batch, Sicherung, Recovery und Wiederherstellen.
+- **Helper** (`helper.user.js`): arbeitet auf "Meine Anzeigen" – Buttons je Anzeige, Batch, Sicherung, Verlängern, Textbausteine für die Auswahl, Recovery und Wiederherstellen.
 
 ## Funktionen
 
@@ -57,11 +57,15 @@ Anzeige öffnen → "Bearbeiten". Unten rechts erscheint eine Leiste mit zwei Bu
 - **Duplizieren**: speichert das Formular als neue Anzeige, das Original bleibt
 - **Smart neu einstellen**: nach einer Rückfrage wird die Anzeige neu angelegt und das Original gelöscht
 
+Unten links steht der Knopf **Textbaustein** (siehe nächster Abschnitt).
+
 ### Textbausteine
+
+Benötigt Hauptscript 3.13.0; für mehrere Anzeigen auf einmal zusätzlich Helper 1.19.0.
 
 Auf der Bearbeiten-Seite und im Formular "Anzeige aufgeben" steht unten links der Knopf **Textbaustein**. Er klappt die Liste der gespeicherten Bausteine auf; ein Klick hängt den Text mit einer Leerzeile ans Ende der Beschreibung. Gespeichert wird die Anzeige danach wie gewohnt von Hand.
 
-- Steht der Text schon in der Beschreibung (Zeilenumbrüche und Leerzeichen egal), wird nichts eingefügt.
+- Steht der Text schon in der Beschreibung (Zeilenumbrüche und Leerzeichen egal), wird nichts eingefügt. Erkannt wird nur der genaue Wortlaut des Bausteins: Ein ähnlicher, selbst geschriebener Absatz zählt nicht, der Baustein käme dann zusätzlich dazu.
 - Würde die Beschreibung länger als erlaubt (4000 Zeichen), wird nichts eingefügt und die Länge gemeldet.
 - **Verwalten …** in der Liste öffnet die Pflege: Name und Text je Baustein, hinzufügen, entfernen. Erst **Speichern** übernimmt die Änderungen. Ohne Bausteine öffnet der Knopf direkt die Pflege.
 - Die Bausteine liegen im `localStorage` von www.kleinanzeigen.de in diesem Browser (Schlüssel `ka-textbausteine`). Browserdaten löschen entfernt sie.
@@ -126,6 +130,8 @@ Im Auswahl-Fenster steht unter der Liste die Zeile **Textbaustein**: Baustein w�
 3. Erst die Bestätigungsseite "Deine Änderungen gehen bald online" für genau diese Anzeige gilt als Erfolg; dann schließt der Tab.
 
 Zwischen zwei Tabs liegen 3–8 Sekunden. **Stop** beendet nach der laufenden Anzeige. Es wird nichts gelöscht und keine Anzeige neu angelegt; Laufzeit und Enddatum bleiben. In "Meine Anzeigen" rücken bearbeitete Anzeigen nach oben. Angelegt werden die Bausteine auf der Bearbeiten-Seite (**Textbaustein** → **Verwalten …**).
+
+Am Ende nennt das Fenster je Anzeige "gespeichert", "übersprungen (Grund)" oder den Fehler. Ein Lauf lässt sich gefahrlos wiederholen: Anzeigen, die den Text schon haben, werden übersprungen, ohne dass sich ein Tab öffnet.
 
 ### Auswahl sichern (ZIP)
 
@@ -201,6 +207,12 @@ Auf allen Seiten von kleinanzeigen.de blendet es Werbung aus: Seitenbanner, Bill
 - "Timeout beim Löschen": Der Löschauftrag kam nicht innerhalb von 8 Sekunden zurück. Ob gelöscht wurde, zeigt "Meine Anzeigen".
 
 **Upsell-Popup blockiert den Vorgang**: Seite neu laden und erneut versuchen. In der Konsole (F12) nach `[KA-Script] Popup erkannt` suchen.
+
+**Textbaustein in der Auswahl schlägt fehl**:
+- "keine Rückmeldung aus dem Tab": Der Tab hat sich nach 3 Minuten nicht gemeldet. Prüfen, ob das Hauptscript 3.13.0 aktiv ist. Ob gespeichert wurde, zeigt die Beschreibung der Anzeige; ein erneuter Lauf überspringt sie, wenn der Text drin ist.
+- "Speichern nicht bestätigt" oder "Speichern ohne Ergebnis": Statt der Bestätigung "Deine Änderungen gehen bald online" kam eine andere Seite, oder der Tab blieb auf der Bearbeiten-Seite. Anzeige von Hand prüfen.
+- "Text vom Formular verworfen", "Formular unvollständig": Es wurde nichts gespeichert. Seite der Anzeige einmal von Hand öffnen; Konsole (F12), Filter `[KA-Script]`.
+- "Baustein im Tab nicht gefunden": Der Baustein wurde während des Laufs entfernt oder umbenannt. Lauf neu starten.
 
 **Wiederherstellen befüllt das Formular nicht**:
 - Hauptscript 3.12.0 und Helper 1.16.0 oder neuer müssen aktiv sein.
