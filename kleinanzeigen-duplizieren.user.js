@@ -2478,7 +2478,9 @@
     // Keine bestaetigte Neuanlage: nichts loeschen, Snapshots unangetastet.
     // Duplikat und Wiederherstellung werden nicht als erledigt gemeldet; der
     // Pending-Marker der Wiederherstellung bleibt stehen.
-    function handleUnconfirmedCreation() {
+    // editConfirmation: Seite bestaetigt eine Bearbeitung. Ohne offenen
+    // Auftrag ist das der Normalfall und kein Fehler.
+    function handleUnconfirmedCreation(editConfirmation) {
         const origAdId = readVorgangMarker('ka-batch-original-adid');
         const manualMode = sessionStorage.getItem('ka-manual-mode') === '1';
         const hadTask = !!(origAdId || readVorgangMarker('ka-delete-after-create'));
@@ -2488,7 +2490,9 @@
             sessionStorage.removeItem('ka-manual-mode');
             sessionStorage.removeItem('ka-delete-after-create');
         } catch (e) {}
-        logger.error('Bestaetigungs-Seite ohne Bestaetigung, nichts geloescht', { titel: document.title });
+        if (!editConfirmation || hadTask) {
+            logger.error('Bestaetigungs-Seite ohne Bestaetigung einer Neuanlage, nichts geloescht', { titel: document.title });
+        }
         if (hadTask) {
             showNotification('Neue Anzeige nicht bestätigt - das Original wurde nicht gelöscht. Bitte "Meine Anzeigen" prüfen.', 'error');
         }
@@ -2507,7 +2511,7 @@
             reportTextResultOnConfirmation();
             if (isEditConfirmation(document, window.location.search)) {
                 logger.log('Bestaetigung einer Bearbeitung, keine Neuanlage');
-                handleUnconfirmedCreation();
+                handleUnconfirmedCreation(true);
                 return;
             }
             if (!isConfirmationContent(document)) {

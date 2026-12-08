@@ -187,8 +187,19 @@ describe('Bestätigung einer Bearbeitung', () => {
         expect(localStorage.getItem('ka-duplicate-result-' + ORIG)).toBeNull();
     });
 
-    it('ohne Auftrag keine Meldung', async () => {
+    it('ohne Auftrag keine Meldung und keine Fehlerzeile', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
         await handleConfirmationPage();
         expect(document.querySelector('.ka-notification')).toBeNull();
+        expect(err).not.toHaveBeenCalled();
+        err.mockRestore();
+    });
+
+    it('mit liegengebliebenem Auftrag bleibt die Fehlerzeile', async () => {
+        sessionStorage.setItem('ka-delete-after-create', marker());
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await handleConfirmationPage();
+        expect(err).toHaveBeenCalled();
+        err.mockRestore();
     });
 });
