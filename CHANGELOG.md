@@ -2,6 +2,13 @@
 
 Hauptscript (`kleinanzeigen-duplizieren.user.js`) und Helper (`helper.user.js`) haben getrennte Versionsnummern.
 
+## 3.13.0 / Helper 1.19.0 — Dezember 2026
+
+- Neu: Textbausteine auf der Bearbeiten-Seite und in "Anzeige aufgeben": gespeicherte Absätze per Klick ans Ende der Beschreibung anhängen, nicht doppelt und nicht über 4000 Zeichen, mit Pflege-Dialog (Idee: @Magu2409, #90)
+- Neu (Helper): "In Auswahl einfügen" im Auswahl-Fenster hängt einen Textbaustein an alle ausgewählten Anzeigen und speichert sie; Anzeigen mit dem Text oder zu langer Beschreibung werden übersprungen (#90)
+- Neu: Hauptscript führt den Auftrag `#kaText=<id>` auf der Bearbeiten-Seite aus und meldet das Ergebnis erst nach der Bestätigung der Bearbeitung
+- Behoben: Bestätigung einer bearbeiteten Anzeige (gleiche Adresse, `edited=true`) galt als Bestätigung einer Neuanlage; ein liegengebliebener Löschauftrag im Tab hätte die bearbeitete Anzeige gelöscht
+
 ## 3.12.2 — Dezember 2026
 
 - Behoben: Fehlerseite unter der Adresse der Bestätigungsseite löste die Löschung des Originals aus

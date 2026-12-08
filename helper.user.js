@@ -5,7 +5,7 @@
 // @icon          https://www.kleinanzeigen.de/favicon.ico
 // @copyright     2026
 // @license       MIT
-// @version       1.18.0
+// @version       1.19.0
 // @author        OldRon1977
 // @credits       panzli - erste Fassung des Helpers
 // @credits       karlvonbonin - Idee und Grundlage der Auswahl im Batch-Overlay (PR #48), Wiederherstellen aus Sicherung (PR #74)
@@ -1410,6 +1410,258 @@
         }
     }
 
+    // === TEXTBAUSTEINE IN DER AUSWAHL ===
+    // Die Bausteine pflegt das Hauptscript auf der Bearbeiten-Seite
+    // ("Textbaustein" -> "Verwalten ..."); beide lesen denselben Schluessel.
+    // Je Anzeige: Beschreibung vorab per GET pruefen (schon enthalten, zu
+    // lang), dann Tab mit #kaText=<id> oeffnen; das Hauptscript haengt an,
+    // speichert und meldet ueber ka-text-result-<adId>.
+    const LS_SNIPPET_KEY = 'ka-textbausteine';
+    const TEXT_HASH_PREFIX = '#kaText=';
+    const LS_TEXT_RESULT_PREFIX = 'ka-text-result-';
+    const DESCRIPTION_MAX_LENGTH = 4000;
+    const TEXT_GAP_MIN_MS = 3000;
+    const TEXT_GAP_MAX_MS = 8000;
+    let textStopRequested = false;
+
+    function loadSnippets() {
+        let list;
+        try { list = JSON.parse(localStorage.getItem(LS_SNIPPET_KEY) || '[]'); } catch (e) { return []; }
+        if (!Array.isArray(list)) return [];
+        return list.filter(function (s) {
+            return s && typeof s.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(s.id) &&
+                typeof s.name === 'string' && typeof s.text === 'string' && s.text.trim() !== '';
+        });
+    }
+
+    // Gleiche Regeln wie im Hauptscript (descriptionContainsSnippet,
+    // appendSnippetText).
+    function normalizeSnippetText(s) {
+        return String(s).replace(/\s+/g, ' ').trim();
+    }
+    function descriptionContainsSnippet(description, text) {
+        const needle = normalizeSnippetText(text);
+        return needle !== '' && normalizeSnippetText(description).indexOf(needle) !== -1;
+    }
+    function appendSnippetText(description, text) {
+        const base = String(description || '').replace(/\s+$/, '');
+        const add = String(text).trim();
+        return base ? base + '\n\n' + add : add;
+    }
+
+    // Vorpruefung ohne Tab: { action: 'open' | 'skip', reason? }.
+    function precheckSnippet(doc, snippet) {
+        const field = doc.querySelector('textarea[name="description"], textarea#ad-description');
+        if (!field) return { action: 'fail', reason: 'keine Beschreibung im Formular' };
+        if (descriptionContainsSnippet(field.value, snippet.text)) return { action: 'skip', reason: 'Text schon enthalten' };
+        const max = field.maxLength > 0 ? field.maxLength : DESCRIPTION_MAX_LENGTH;
+        const len = appendSnippetText(field.value, snippet.text).length;
+        if (len > max) return { action: 'skip', reason: 'zu lang (' + len + ' von ' + max + ' Zeichen)' };
+        return { action: 'open' };
+    }
+
+    function randomTextGapMs() {
+        return TEXT_GAP_MIN_MS + Math.floor(Math.random() * (TEXT_GAP_MAX_MS - TEXT_GAP_MIN_MS + 1));
+    }
+
+    const TEXT_ERROR_TEXT = {
+        snippet_missing: 'Baustein im Tab nicht gefunden',
+        precondition_failed: 'Formular unvollständig',
+        too_long: 'Beschreibung wäre zu lang',
+        insert_lost: 'Text vom Formular verworfen',
+        save_failed: 'Speichern ohne Ergebnis',
+        save_unconfirmed: 'Speichern nicht bestätigt',
+        timeout: 'keine Rückmeldung aus dem Tab',
+        popup_blocked: 'Tab blockiert'
+    };
+
+    async function runTextInsert(matches, snippet, onProgress, options) {
+        const opts = options || {};
+        const gapMs = opts.gapMs || randomTextGapMs;
+        const fetchDoc = opts.fetchDoc || fetchAdEditDocument;
+        const open = opts.process || processOne;
+        const state = { total: matches.length, done: [], skipped: [], failed: [], current: null, aborted: false };
+        textStopRequested = false;
+        if (onProgress) onProgress(state);
+        let opened = 0;
+        for (let i = 0; i < matches.length; i++) {
+            if (textStopRequested) { state.aborted = true; break; }
+            const m = matches[i];
+            state.current = m;
+            if (onProgress) onProgress(state);
+            let check;
+            try {
+                check = precheckSnippet(await fetchDoc(String(m.adId)), snippet);
+            } catch (e) {
+                check = { action: 'fail', reason: e.message || String(e) };
+            }
+            if (check.action === 'skip') { state.skipped.push({ adId: m.adId, title: m.title, reason: check.reason }); continue; }
+            if (check.action === 'fail') { state.failed.push({ adId: m.adId, title: m.title, error: check.reason }); continue; }
+            if (opened > 0) {
+                await waitMs(gapMs(), null, function () { return textStopRequested; });
+                if (textStopRequested) { state.aborted = true; break; }
+            }
+            opened++;
+            const res = await open({ adId: String(m.adId), title: m.title }, {
+                hash: TEXT_HASH_PREFIX + encodeURIComponent(snippet.id),
+                prefix: LS_TEXT_RESULT_PREFIX
+            });
+            if (res.ok && res.warning === 'already_present') {
+                state.skipped.push({ adId: m.adId, title: m.title, reason: 'Text schon enthalten' });
+            } else if (res.ok) {
+                state.done.push({ adId: m.adId, title: m.title });
+                log('Textbaustein gespeichert adId ' + m.adId);
+            } else {
+                state.failed.push({ adId: m.adId, title: m.title, error: TEXT_ERROR_TEXT[res.code] || res.error || 'Fehler' });
+                warn('Textbaustein fehlgeschlagen adId ' + m.adId, res);
+            }
+        }
+        state.current = null;
+        invalidateAdListCache();
+        if (onProgress) onProgress(state);
+        return state;
+    }
+
+    function renderTextProgress(state) {
+        const overlay = ensureOverlay();
+        overlay.innerHTML = '';
+        const header = document.createElement('div');
+        header.style.cssText = OVERLAY_HEADER_CSS;
+        header.textContent = 'Textbaustein wird eingefügt';
+        overlay.appendChild(header);
+        const body = document.createElement('div');
+        body.style.cssText = 'padding:10px 14px;line-height:1.5;';
+        const count = document.createElement('div');
+        count.setAttribute('data-ka-text', 'count');
+        count.textContent = (state.done.length + state.failed.length + state.skipped.length) +
+            ' von ' + state.total + ' bearbeitet';
+        body.appendChild(count);
+        if (state.current) {
+            const cur = document.createElement('div');
+            cur.style.cssText = 'color:#555;font-size:12px;';
+            cur.textContent = 'Aktuell: ' + (state.current.title || 'ID ' + state.current.adId);
+            body.appendChild(cur);
+        }
+        const hint = document.createElement('div');
+        hint.style.cssText = 'color:#777;font-size:11px;margin-top:6px;';
+        hint.textContent = 'Jede Anzeige öffnet sich kurz in einem eigenen Tab und wird dort gespeichert. Tabs bitte nicht schließen.';
+        body.appendChild(hint);
+        overlay.appendChild(body);
+        const actions = document.createElement('div');
+        actions.style.cssText = OVERLAY_FOOTER_CSS;
+        const stop = makeButton(textStopRequested ? 'Wird gestoppt …' : 'Stop', false);
+        stop.disabled = textStopRequested;
+        stop.onclick = function () {
+            textStopRequested = true;
+            stop.disabled = true;
+            stop.textContent = 'Wird gestoppt …';
+        };
+        actions.appendChild(stop);
+        overlay.appendChild(actions);
+    }
+
+    function renderTextDone(state, snippet) {
+        const overlay = ensureOverlay();
+        overlay.innerHTML = '';
+        const header = document.createElement('div');
+        header.style.cssText = OVERLAY_HEADER_CSS;
+        header.textContent = state.aborted ? 'Textbaustein: abgebrochen' : 'Textbaustein: fertig';
+        overlay.appendChild(header);
+        const body = document.createElement('div');
+        body.style.cssText = 'padding:10px 14px;line-height:1.5;';
+        const okLine = document.createElement('div');
+        okLine.setAttribute('data-ka-text', 'ok');
+        okLine.textContent = '"' + snippet.name + '" eingefügt und gespeichert: ' + state.done.length + ' von ' + state.total;
+        body.appendChild(okLine);
+        [
+            [state.done, '#2e7d32', function (d) { return (d.title || d.adId) + ': gespeichert'; }],
+            [state.skipped, '#a06200', function (x) { return (x.title || x.adId) + ': übersprungen (' + x.reason + ')'; }],
+            [state.failed, '#e74c3c', function (f) { return (f.title || f.adId) + ': ' + f.error; }]
+        ].forEach(function (entry) {
+            if (!entry[0].length) return;
+            const ul = document.createElement('ul');
+            ul.style.cssText = 'margin:6px 0 0 18px;font-size:12px;color:' + entry[1] + ';';
+            entry[0].forEach(function (item) {
+                const li = document.createElement('li');
+                li.textContent = entry[2](item);
+                ul.appendChild(li);
+            });
+            body.appendChild(ul);
+        });
+        overlay.appendChild(body);
+        const actions = document.createElement('div');
+        actions.style.cssText = OVERLAY_FOOTER_CSS;
+        const close = makeButton('Schließen', false);
+        close.onclick = closeOverlay;
+        actions.appendChild(close);
+        const reload = makeButton('Seite neu laden', true);
+        reload.onclick = function () { window.location.reload(); };
+        actions.appendChild(reload);
+        overlay.appendChild(actions);
+    }
+
+    async function startTextFlow(matches, snippet) {
+        log('Textbaustein gestartet', { anzeigen: matches.length, baustein: snippet.name });
+        const state = await runTextInsert(matches, snippet, renderTextProgress);
+        log('Textbaustein fertig', { ok: state.done.length, skip: state.skipped.length, fail: state.failed.length, aborted: state.aborted });
+        renderTextDone(state, snippet);
+    }
+
+    // Zeile im Auswahl-Fenster: Baustein waehlen und auf die Auswahl anwenden.
+    // Ohne Bausteine nur der Hinweis, wo sie angelegt werden.
+    function buildTextSection(getChosen, onText) {
+        const sec = document.createElement('div');
+        sec.setAttribute('data-ka-text', 'section');
+        sec.style.cssText = 'padding:8px 14px;border-top:1px solid #eee;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;';
+        const snippets = loadSnippets();
+        const label = document.createElement('label');
+        label.textContent = 'Textbaustein:';
+        label.style.cssText = 'font-weight:600;';
+        sec.appendChild(label);
+        if (!snippets.length) {
+            const hint = document.createElement('span');
+            hint.setAttribute('data-ka-text', 'none');
+            hint.style.cssText = 'color:#777;font-size:12px;';
+            hint.textContent = 'noch keine angelegt – auf der Bearbeiten-Seite einer Anzeige unten links "Textbaustein" → "Verwalten …".';
+            sec.appendChild(hint);
+            return { el: sec, update: function () {} };
+        }
+        const select = document.createElement('select');
+        select.setAttribute('data-ka-text', 'select');
+        select.style.cssText = 'padding:3px;max-width:220px;';
+        snippets.forEach(function (sn) {
+            const o = document.createElement('option');
+            o.value = sn.id;
+            o.textContent = sn.name;
+            select.appendChild(o);
+        });
+        label.htmlFor = select.id = 'ka-text-select';
+        sec.appendChild(select);
+        const btn = makeButton('In Auswahl einfügen', false);
+        btn.dataset.kaAction = 'text';
+        btn.title = 'Hängt den Baustein an die Beschreibung jeder ausgewählten Anzeige und speichert sie. ' +
+            'Anzeigen, die den Text schon enthalten, werden übersprungen. Es wird nichts gelöscht.';
+        btn.onclick = function () {
+            const chosen = getChosen();
+            const sn = snippets.filter(function (x) { return x.id === select.value; })[0];
+            if (!chosen.length || !sn) return;
+            const preview = sn.text.length > 300 ? sn.text.slice(0, 300) + ' …' : sn.text;
+            if (!window.confirm('Textbaustein "' + sn.name + '" an ' + chosen.length + ' Anzeige(n) anhängen und speichern?\n\n' +
+                preview + '\n\nJede Anzeige wird kurz in einem Tab geöffnet und gespeichert.')) return;
+            onText(chosen, sn);
+        };
+        sec.appendChild(btn);
+        return {
+            el: sec,
+            update: function (n) {
+                btn.textContent = 'In Auswahl einfügen (' + n + ')';
+                btn.disabled = n === 0;
+                btn.style.opacity = n === 0 ? '0.5' : '1';
+                btn.style.cursor = n === 0 ? 'not-allowed' : 'pointer';
+            }
+        };
+    }
+
     // === EINZEL-BUTTONS PRO ANZEIGE ===
     const BTN_STYLE = 'margin-left:8px;padding:4px 10px;cursor:pointer;border:1px solid #ccc;border-radius:4px;background:#f5f5f5;font-size:12px;vertical-align:middle;display:inline-flex;align-items:center;';
 
@@ -2801,6 +3053,12 @@
         // Recovery-Section vor dem Action-Footer
         await appendRecoveryIfPresent(overlay);
 
+        let textSec = null;
+        if (meta && typeof meta.onText === 'function') {
+            textSec = buildTextSection(confirmedSelection, meta.onText);
+            overlay.appendChild(textSec.el);
+        }
+
         const actions = document.createElement('div');
         actions.style.cssText = OVERLAY_FOOTER_CSS;
         const cancel = makeButton('Abbrechen', false);
@@ -2903,6 +3161,7 @@
                 backup.style.opacity = count === 0 ? '0.5' : '1';
                 backup.style.cursor = count === 0 ? 'not-allowed' : 'pointer';
             }
+            if (textSec) textSec.update(count);
             if (extendBtn) {
                 const n = extendableChosen().length;
                 extendBtn.textContent = 'Auswahl verlängern (' + n + ')';
@@ -3140,7 +3399,8 @@
             ageSeconds: result.ageSeconds || 0,
             onReload: function () { startBatchFlow({ force: true }); },
             onBackup: function (matches) { startBackupFlow(matches); },
-            onExtend: function (matches) { startExtendFlow(matches); }
+            onExtend: function (matches) { startExtendFlow(matches); },
+            onText: function (matches, snippet) { startTextFlow(matches, snippet); }
         });
     }
 
@@ -3172,13 +3432,15 @@
         return null;
     }
 
-    function processOne(item) {
+    // spec (optional): { hash, prefix } fuer andere Auftraege als
+    // #smartRepublish, z. B. den Textbaustein (#kaText=<id>, ka-text-result-).
+    function processOne(item, spec) {
         return new Promise(function (resolve) {
             const adId = item.adId;
-            const lsKey = LS_RESULT_PREFIX + adId;
+            const lsKey = ((spec && spec.prefix) || LS_RESULT_PREFIX) + adId;
             // Einmal gebildet statt zweimal -- der Hash steuert laut PROTOCOL.md
             // das Verhalten des Workers und muss in beiden Zweigen derselbe sein.
-            const url = 'https://www.kleinanzeigen.de/p-anzeige-bearbeiten.html?adId=' + adId + '#smartRepublish';
+            const url = 'https://www.kleinanzeigen.de/p-anzeige-bearbeiten.html?adId=' + adId + ((spec && spec.hash) || '#smartRepublish');
             try { localStorage.removeItem(lsKey); } catch (e) {}
 
             log('Öffne Tab für adId ' + adId);
@@ -3485,7 +3747,11 @@
             renderExtendProgress, renderExtendDone, startExtendFlow,
             requestExtendStop: function () { extendStopRequested = true; },
             AD_EXTEND_JSON_PATH, AD_PROFILE_JSON_PATH,
-            classifyResultValue
+            classifyResultValue,
+            LS_SNIPPET_KEY, TEXT_HASH_PREFIX, LS_TEXT_RESULT_PREFIX, TEXT_GAP_MIN_MS, TEXT_GAP_MAX_MS,
+            loadSnippets, descriptionContainsSnippet, appendSnippetText, precheckSnippet,
+            runTextInsert, renderTextProgress, renderTextDone, startTextFlow, buildTextSection,
+            requestTextStop: function () { textStopRequested = true; }
         };
         return; // im Test-Kontext keine Initialisierung/Timer
     }
