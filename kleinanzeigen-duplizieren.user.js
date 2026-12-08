@@ -2354,6 +2354,21 @@
         return !!doc.querySelector('#pstad-cnfrm-contentbx, main h1');
     }
 
+    // Nach dem Speichern einer BEARBEITETEN Anzeige fuehrt Kleinanzeigen auf
+    // dieselbe Adresse, mit edited=true und dem Titel "Deine Aenderungen gehen
+    // bald online"; vom Server kommt main h1 "Aenderungen werden gespeichert
+    // ...". isConfirmationContent() haelt das fuer eine Neuanlage. Die Seite
+    // beweist aber nur die Bearbeitung einer bestehenden Anzeige.
+    function isEditConfirmation(doc, search) {
+        try {
+            if (new URLSearchParams(search || '').get('edited') === 'true') return true;
+        } catch (e) {}
+        if (/deine\s+änderungen/i.test(doc.title)) return true;
+        return Array.prototype.some.call(doc.querySelectorAll('main h1'), function (h) {
+            return /änderungen\s+werden\s+gespeichert|deine\s+änderungen/i.test(h.textContent);
+        });
+    }
+
     // Keine bestaetigte Neuanlage: nichts loeschen, Snapshots unangetastet.
     // Duplikat und Wiederherstellung werden nicht als erledigt gemeldet; der
     // Pending-Marker der Wiederherstellung bleibt stehen.
@@ -2383,6 +2398,11 @@
      */
     async function handleConfirmationPage() {
         try {
+            if (isEditConfirmation(document, window.location.search)) {
+                logger.log('Bestaetigung einer Bearbeitung, keine Neuanlage');
+                handleUnconfirmedCreation();
+                return;
+            }
             if (!isConfirmationContent(document)) {
                 handleUnconfirmedCreation();
                 return;
@@ -2535,7 +2555,7 @@
         module.exports = {
             CONFIG, getExponentialBackoffWait, readFormFields, getAdFormRoot, collectImageUrls, fetchAsBlob,
             injectSiteAdBlockerStyles,
-            handleConfirmationPage, isConfirmationContent,
+            handleConfirmationPage, isConfirmationContent, isEditConfirmation,
             deleteAd, resolveCsrfToken,
             startSaveWatchdog,
             writeVorgangMarker, readVorgangMarker,

@@ -3,7 +3,7 @@ import { fixture } from './fixtures.js';
 import worker from '../kleinanzeigen-duplizieren.user.js';
 
 const {
-    CONFIG, handleConfirmationPage, isConfirmationContent,
+    CONFIG, handleConfirmationPage, isConfirmationContent, isEditConfirmation,
     batchPutSnapshot, batchGetSnapshot,
     RESTORE_PENDING_KEY, LS_RESTORE_RESULT_PREFIX
 } = worker;
@@ -116,6 +116,75 @@ describe('Fehlerseite unter der Adresse der Bestätigung', () => {
         expect(await batchGetSnapshot(ORIG)).not.toBeNull();
         expect(sessionStorage.getItem(RESTORE_PENDING_KEY)).not.toBeNull();
         expect(localStorage.getItem(LS_RESTORE_RESULT_PREFIX + ORIG)).toBeNull();
+    });
+
+    it('ohne Auftrag keine Meldung', async () => {
+        await handleConfirmationPage();
+        expect(document.querySelector('.ka-notification')).toBeNull();
+    });
+});
+
+// Speichern einer bearbeiteten Anzeige fuehrt auf dieselbe Adresse
+// (?adId=..&uuid=..&edited=true, Titel "Deine Änderungen gehen bald online").
+// Fixture: Server-HTML dieser Seite, live gespeichert und anonymisiert.
+describe('Bestätigung einer Bearbeitung', () => {
+    const EDIT_URL = '/p-anzeige-aufgeben-bestaetigung.html?adId=' + ORIG + '&uuid=00000000-0000-4000-8000-000000000000&edited=true';
+
+    beforeEach(() => {
+        window.history.replaceState({}, '', EDIT_URL);
+        document.title = 'Deine Änderungen gehen bald online | kleinanzeigen.de';
+        document.body.innerHTML = fixture('bestaetigung-bearbeitet.html');
+    });
+    afterEach(() => {
+        window.history.replaceState({}, '', '/');
+    });
+
+    it('sieht für isConfirmationContent wie eine Neuanlage aus', () => {
+        expect(isConfirmationContent(document)).toBe(true);
+    });
+
+    it('wird an Adresse, Titel oder Überschrift erkannt', () => {
+        expect(isEditConfirmation(document, window.location.search)).toBe(true);
+        expect(isEditConfirmation(document, '')).toBe(true);
+        document.title = '';
+        expect(isEditConfirmation(document, '')).toBe(true);
+        document.body.innerHTML = '<main><h1>x</h1></main>';
+        expect(isEditConfirmation(document, '?adId=1&edited=true')).toBe(true);
+        expect(isEditConfirmation(document, '?adId=1')).toBe(false);
+    });
+
+    it('Neuanlage-Bestätigung gilt nicht als Bearbeitung', () => {
+        document.title = 'Geschafft | kleinanzeigen.de';
+        document.body.innerHTML = fixture('bestaetigung-ok.html');
+        expect(isEditConfirmation(document, '?adId=' + ORIG)).toBe(false);
+    });
+
+    it('liegengebliebener Löschauftrag löscht die bearbeitete Anzeige nicht', async () => {
+        sessionStorage.setItem('ka-batch-original-adid', marker());
+        sessionStorage.setItem('ka-delete-after-create', marker());
+
+        await handleConfirmationPage();
+
+        expect(deleteCalls()).toHaveLength(0);
+        expect(sessionStorage.getItem('ka-delete-after-create')).toBeNull();
+        expect(localStorage.getItem('ka-batch-result-' + ORIG)).toBe('error:create_unconfirmed:not_deleted');
+    });
+
+    it('Wiederherstellung: Snapshot und Pending-Marker bleiben', async () => {
+        await batchPutSnapshot({ adId: ORIG, title: 'Testanzeige 1', images: [] });
+        sessionStorage.setItem(RESTORE_PENDING_KEY, marker());
+
+        await handleConfirmationPage();
+
+        expect(await batchGetSnapshot(ORIG)).not.toBeNull();
+        expect(sessionStorage.getItem(RESTORE_PENDING_KEY)).not.toBeNull();
+        expect(localStorage.getItem(LS_RESTORE_RESULT_PREFIX + ORIG)).toBeNull();
+    });
+
+    it('Duplikat wird nicht als ok gemeldet', async () => {
+        sessionStorage.setItem('ka-duplicate-adid', ORIG);
+        await handleConfirmationPage();
+        expect(localStorage.getItem('ka-duplicate-result-' + ORIG)).toBeNull();
     });
 
     it('ohne Auftrag keine Meldung', async () => {

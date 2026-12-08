@@ -116,7 +116,7 @@ Der Helper liest den Code als `raw.slice(6).split(':')[0]`; Doppelpunkte im Deta
 | `error:precondition_failed:<sub>` | Speichern-Button (`save_button_missing`) oder adId-Feld (`adid_input_missing`) fehlt. Nichts geändert | Preflight in `smartRepublish()` |
 | `error:snapshot_failed:<text>` | Snapshot gescheitert, nichts gespeichert | `buildSnapshot()`/`batchPutSnapshot()` |
 | `error:save_failed:not_deleted` | Neue Anzeige nicht angelegt, Original steht | Referenzen nicht auflösbar; Batch-Watchdog; Fehler nach `phase === 'save_clicked'` |
-| `error:create_unconfirmed:not_deleted` | Bestätigungsadresse zeigt keine Bestätigung (z. B. Fehlerseite); Neuanlage offen, Original nicht gelöscht | `handleUnconfirmedCreation()` |
+| `error:create_unconfirmed:not_deleted` | Bestätigungsadresse zeigt keine Bestätigung einer Neuanlage (Fehlerseite oder Bestätigung einer Bearbeitung, `isEditConfirmation()`); Neuanlage offen, Original nicht gelöscht | `handleUnconfirmedCreation()` |
 | `error:exception:<message>` | Sonstiger Fehler vor dem Speichern (`phase` `init` oder `snapshot_done`) | Catch-Block |
 
 Nur im Helper erzeugt, nicht über localStorage: `timeout` (kein Wert innerhalb `RESULT_WAIT_TIMEOUT_MS`), `popup_blocked` (kein Tab zu öffnen).

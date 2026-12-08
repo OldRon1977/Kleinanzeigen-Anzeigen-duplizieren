@@ -5,6 +5,7 @@ Hauptscript (`kleinanzeigen-duplizieren.user.js`) und Helper (`helper.user.js`) 
 ## 3.13.0 — Dezember 2026
 
 - Neu: Textbausteine auf der Bearbeiten-Seite und in "Anzeige aufgeben": gespeicherte Absätze per Klick ans Ende der Beschreibung anhängen, mit Pflege-Dialog (Idee: @Magu2409, #90)
+- Behoben: Bestätigung einer bearbeiteten Anzeige (gleiche Adresse, `edited=true`) galt als Bestätigung einer Neuanlage; ein liegengebliebener Löschauftrag im Tab hätte die bearbeitete Anzeige gelöscht
 
 ## 3.12.2 — Dezember 2026
 
