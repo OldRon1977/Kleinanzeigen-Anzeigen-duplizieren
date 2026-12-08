@@ -4,7 +4,7 @@ Vertrag zwischen dem Worker (`kleinanzeigen-duplizieren.user.js`) und dem Orches
 
 | Script | Läuft auf |
 | --- | --- |
-| Worker | `p-anzeige-bearbeiten.html*`, `p-anzeige-aufgeben-bestaetigung.html*`; mit Auftrag `#kaRestore=` auch `p-anzeige-aufgeben.html*` und `p-anzeige-aufgeben-schritt2.html*` |
+| Worker | `p-anzeige-bearbeiten.html*`, `p-anzeige-aufgeben-bestaetigung.html*`, `p-anzeige-aufgeben-schritt2.html*` (Textbausteine); mit Auftrag `#kaRestore=` auch `p-anzeige-aufgeben.html*` und Befüllen auf Schritt 2 |
 | Helper | `m-meine-anzeigen.html*` |
 
 ## Auslöser: URL-Hashes
@@ -94,6 +94,7 @@ Entfernt werden `ka-batch-original-adid`, `ka-manual-mode` und `ka-delete-after-
 | `ka-duplicate-result-<adId>` | Worker / Helper `openDuplicate` | `ok` |
 | `ka-restore-result-<adId>` | Worker / Helper `openRestore` | `ok`. Der Helper schließt dabei keinen Tab |
 | `ka-batch-delay` | Helper | Pause `{min,max}` in Minuten; unbrauchbar oder fehlend → 3 bis 6 |
+| `ka-textbausteine` | Worker (`loadSnippets`/`saveSnippets`) | JSON-Array `[{id, name, text}]`; Einträge ohne Text oder in anderer Form werden beim Lesen verworfen |
 
 Der Helper liest Result-Keys über das `storage`-Event und zusätzlich per 1-Sekunden-Polling. Er entfernt den Key vor dem Öffnen des Tabs und nach der Auswertung. Der Worker entfernt `ka-batch-result-<adId>` vor dem Snapshot.
 

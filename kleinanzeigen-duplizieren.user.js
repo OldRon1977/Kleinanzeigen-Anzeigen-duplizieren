@@ -5,7 +5,7 @@
 // @icon          https://www.kleinanzeigen.de/favicon.ico
 // @copyright     2026
 // @license       MIT
-// @version       3.12.2
+// @version       3.13.0
 // @author        OldRon1977
 // @credits       J05HI - Original-Gist, Grundlage des Projekts: https://gist.github.com/J05HI/9f3fc7a496e8baeff5a56e0c1a710bb5
 // @credits       karlvonbonin - Wiederherstellen aus Sicherung: Formular "Anzeige aufgeben" aus dem Snapshot befuellen (PR #74)
@@ -28,7 +28,7 @@
 (function () {
     'use strict';
 
-    const SCRIPT_VERSION = '3.12.2'; // wird von scripts/build.js synchron zu package.json gehalten
+    const SCRIPT_VERSION = '3.13.0'; // wird von scripts/build.js synchron zu package.json gehalten
 
     // === KONSTANTEN ===
     const CONFIG = {
@@ -347,6 +347,117 @@
                 opacity: 0.5;
                 cursor: not-allowed;
             }
+
+            #ka-snippet-bar {
+                position: fixed;
+                bottom: 20px;
+                left: 20px;
+                z-index: 99999;
+                font-size: 14px;
+            }
+
+            #ka-snippet-bar button, #ka-snippet-dialog button {
+                cursor: pointer;
+                border: 1px solid #ccc;
+                border-radius: 4px;
+                font-size: 14px;
+            }
+
+            .ka-snippet-toggle {
+                padding: 10px 16px;
+                background-color: #6c757d;
+                color: white;
+                box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+            }
+
+            .ka-snippet-toggle:hover { background-color: #5a6268; }
+
+            .ka-snippet-menu {
+                position: absolute;
+                bottom: 100%;
+                left: 0;
+                margin-bottom: 6px;
+                min-width: 220px;
+                max-width: 360px;
+                max-height: 50vh;
+                overflow-y: auto;
+                display: flex;
+                flex-direction: column;
+                background: white;
+                border-radius: 6px;
+                box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+                padding: 4px;
+            }
+
+            .ka-snippet-item {
+                text-align: left;
+                padding: 8px 10px;
+                margin: 2px 0;
+                background: white;
+                color: #222;
+                border-color: transparent !important;
+            }
+
+            .ka-snippet-item:hover, .ka-snippet-item:focus { background: #eef3f8; }
+
+            .ka-snippet-manage { border-top: 1px solid #ddd !important; color: #555; }
+
+            #ka-snippet-dialog {
+                position: fixed;
+                inset: 0;
+                z-index: 100000;
+                background: rgba(0, 0, 0, 0.4);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 14px;
+                color: #222;
+            }
+
+            .ka-snippet-dialog {
+                background: white;
+                border-radius: 8px;
+                padding: 16px 20px;
+                width: min(640px, 92vw);
+                max-height: 88vh;
+                overflow-y: auto;
+                box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+            }
+
+            .ka-snippet-dialog h2 { font-size: 18px; margin: 0 0 8px; }
+
+            .ka-snippet-hint { color: #555; margin: 0 0 12px; }
+
+            .ka-snippet-row {
+                border: 1px solid #ddd;
+                border-radius: 6px;
+                padding: 10px;
+                margin-bottom: 10px;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+            }
+
+            .ka-snippet-row label { display: flex; flex-direction: column; gap: 2px; font-weight: 500; }
+
+            .ka-snippet-row input, .ka-snippet-row textarea {
+                font: inherit;
+                font-weight: normal;
+                padding: 6px;
+                border: 1px solid #bbb;
+                border-radius: 4px;
+                resize: vertical;
+            }
+
+            .ka-snippet-del { align-self: flex-end; padding: 4px 10px; background: white; color: #b00020; }
+
+            .ka-snippet-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+
+            .ka-snippet-actions button { padding: 8px 14px; background: white; color: #222; }
+
+            .ka-snippet-actions .ka-snippet-add { margin-right: auto; }
+
+            .ka-snippet-actions .ka-snippet-save { background: #007bff; color: white; border-color: #007bff; }
         `;
         document.head.appendChild(style);
     }
@@ -1410,7 +1521,7 @@
 
     // Einstieg auf den Seiten "Anzeige aufgeben" (Schritt 1 und 2). Liefert
     // true, wenn ein Wiederherstellungs-Auftrag vorliegt. Ohne Auftrag fasst
-    // das Script diese Seiten nicht an.
+    // es das Formular nicht an.
     function handleRestorePages() {
         const fromHash = restoreAdIdFromHash(window.location.hash);
         if (fromHash) writeVorgangMarker(RESTORE_MARKER_KEY, fromHash);
@@ -1820,6 +1931,337 @@
         }
     }
 
+    // === TEXTBAUSTEINE ===
+    // Vom Nutzer gepflegte Absaetze (z. B. Haftungs- oder Versandhinweis), die
+    // per Klick ans Ende der Beschreibung gehaengt werden. Gespeichert in
+    // localStorage von www.kleinanzeigen.de, damit Bearbeiten-Seite, "Anzeige
+    // aufgeben" und Helper dieselbe Liste sehen. Das Script fuegt nur ein;
+    // gespeichert wird die Anzeige vom Nutzer.
+    const SNIPPET_STORAGE_KEY = 'ka-textbausteine';
+    const SNIPPET_BAR_ID = 'ka-snippet-bar';
+    const SNIPPET_DIALOG_ID = 'ka-snippet-dialog';
+    // maxlength der Beschreibung auf Bearbeiten-Seite und Schritt 2. Gilt nur,
+    // wenn das Feld selbst kein maxlength traegt.
+    const DESCRIPTION_MAX_LENGTH = 4000;
+
+    function makeSnippetId() {
+        return 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    }
+
+    // Liest die Liste; alles, was nicht die Form {id, name, text} hat, faellt
+    // weg. Kaputter Speicher ergibt eine leere Liste statt eines Absturzes.
+    function loadSnippets() {
+        let raw = null;
+        try { raw = localStorage.getItem(SNIPPET_STORAGE_KEY); } catch (e) { return []; }
+        if (!raw) return [];
+        let list;
+        try { list = JSON.parse(raw); } catch (e) {
+            logger.warn('Textbausteine nicht lesbar, Speicher ignoriert');
+            return [];
+        }
+        if (!Array.isArray(list)) return [];
+        return list.filter(function (s) {
+            return s && typeof s.id === 'string' && typeof s.name === 'string' &&
+                typeof s.text === 'string' && s.text.trim() !== '';
+        });
+    }
+
+    function saveSnippets(list) {
+        try {
+            localStorage.setItem(SNIPPET_STORAGE_KEY, JSON.stringify(list));
+            return true;
+        } catch (e) {
+            logger.warn('Textbausteine nicht gespeichert', e);
+            return false;
+        }
+    }
+
+    // Vergleich ohne Rolle fuer Zeilenumbrueche und Leerraum: Kleinanzeigen
+    // liefert die Beschreibung mit \r\n zurueck, der Nutzer tippt evtl. mit
+    // doppelten Leerzeichen.
+    function normalizeSnippetText(s) {
+        return String(s).replace(/\s+/g, ' ').trim();
+    }
+
+    function descriptionContainsSnippet(description, text) {
+        const needle = normalizeSnippetText(text);
+        return needle !== '' && normalizeSnippetText(description).indexOf(needle) !== -1;
+    }
+
+    // Haengt den Baustein mit einer Leerzeile Abstand an. Leerraum am Ende der
+    // Beschreibung faellt weg, damit der Abstand immer gleich aussieht.
+    function appendSnippetText(description, text) {
+        const base = String(description || '').replace(/\s+$/, '');
+        const add = String(text).trim();
+        return base ? base + '\n\n' + add : add;
+    }
+
+    function findDescriptionField(doc) {
+        return (doc || document).querySelector('textarea[name="description"], textarea#ad-description');
+    }
+
+    /**
+     * Fuegt einen Baustein in die Beschreibung ein.
+     * Ergebnis: { status, length?, max? } mit status
+     *   'inserted'        eingefuegt
+     *   'already_present' Text steht schon drin, nichts geaendert
+     *   'too_long'        Ergebnis ueberschritte maxlength, nichts geaendert
+     *   'no_field'        keine Beschreibung im Formular
+     */
+    function insertSnippet(field, snippet) {
+        if (!field) return { status: 'no_field' };
+        if (descriptionContainsSnippet(field.value, snippet.text)) return { status: 'already_present' };
+        const next = appendSnippetText(field.value, snippet.text);
+        const max = field.maxLength > 0 ? field.maxLength : DESCRIPTION_MAX_LENGTH;
+        if (next.length > max) return { status: 'too_long', length: next.length, max: max };
+        setNativeValue(field, next);
+        return { status: 'inserted', length: next.length, max: max };
+    }
+
+    function insertSnippetWithFeedback(snippet) {
+        const field = findDescriptionField(document);
+        const r = insertSnippet(field, snippet);
+        const name = '"' + snippet.name + '"';
+        if (r.status === 'inserted') {
+            try {
+                field.focus();
+                field.setSelectionRange(field.value.length, field.value.length);
+                field.scrollTop = field.scrollHeight;
+            } catch (e) {}
+            showNotification('Textbaustein ' + name + ' eingefügt – Anzeige bitte selbst speichern.', 'success');
+        } else if (r.status === 'already_present') {
+            showNotification('Textbaustein ' + name + ' steht schon in der Beschreibung.', 'info');
+        } else if (r.status === 'too_long') {
+            showNotification('Textbaustein ' + name + ' passt nicht: Beschreibung hätte ' + r.length +
+                ' von höchstens ' + r.max + ' Zeichen.', 'error');
+        } else {
+            showNotification('Keine Beschreibung im Formular gefunden.', 'error');
+        }
+        return r;
+    }
+
+    function closeSnippetMenu() {
+        const bar = document.getElementById(SNIPPET_BAR_ID);
+        if (!bar) return;
+        const menu = bar.querySelector('.ka-snippet-menu');
+        if (menu) menu.remove();
+        const toggle = bar.querySelector('.ka-snippet-toggle');
+        if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    }
+
+    function openSnippetMenu() {
+        const bar = document.getElementById(SNIPPET_BAR_ID);
+        if (!bar) return;
+        closeSnippetMenu();
+        const snippets = loadSnippets();
+        if (!snippets.length) {
+            openSnippetManager();
+            return;
+        }
+        const menu = document.createElement('div');
+        menu.className = 'ka-snippet-menu';
+        menu.setAttribute('role', 'menu');
+        snippets.forEach(function (s) {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'ka-snippet-item';
+            item.setAttribute('role', 'menuitem');
+            item.textContent = s.name;
+            item.title = s.text.length > 200 ? s.text.slice(0, 200) + ' …' : s.text;
+            item.onclick = function (e) {
+                e.preventDefault();
+                closeSnippetMenu();
+                insertSnippetWithFeedback(s);
+            };
+            menu.appendChild(item);
+        });
+        const manage = document.createElement('button');
+        manage.type = 'button';
+        manage.className = 'ka-snippet-item ka-snippet-manage';
+        manage.setAttribute('role', 'menuitem');
+        manage.textContent = 'Verwalten …';
+        manage.onclick = function (e) {
+            e.preventDefault();
+            closeSnippetMenu();
+            openSnippetManager();
+        };
+        menu.appendChild(manage);
+        bar.appendChild(menu);
+        bar.querySelector('.ka-snippet-toggle').setAttribute('aria-expanded', 'true');
+        const first = menu.querySelector('button');
+        if (first) first.focus();
+    }
+
+    function createSnippetBar() {
+        if (document.getElementById(SNIPPET_BAR_ID)) return;
+        ensureStyles();
+        const bar = document.createElement('div');
+        bar.id = SNIPPET_BAR_ID;
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'ka-snippet-toggle';
+        toggle.textContent = 'Textbaustein ▾';
+        toggle.title = 'Gespeicherten Absatz ans Ende der Beschreibung anhängen';
+        toggle.setAttribute('aria-haspopup', 'menu');
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.onclick = function (e) {
+            e.preventDefault();
+            if (bar.querySelector('.ka-snippet-menu')) closeSnippetMenu();
+            else openSnippetMenu();
+        };
+        bar.appendChild(toggle);
+        bar.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') { closeSnippetMenu(); toggle.focus(); }
+        });
+        document.addEventListener('click', function (e) {
+            const current = document.getElementById(SNIPPET_BAR_ID);
+            if (current && !current.contains(e.target)) closeSnippetMenu();
+        });
+        document.body.appendChild(bar);
+    }
+
+    // Bearbeitet eine Arbeitskopie der Liste; gespeichert wird erst mit
+    // "Speichern". Eintraege ohne Text fallen beim Speichern weg, ein leerer
+    // Name wird durch "Baustein N" ersetzt.
+    function openSnippetManager() {
+        const old = document.getElementById(SNIPPET_DIALOG_ID);
+        if (old) old.remove();
+        ensureStyles();
+        const opener = document.activeElement;
+        let draft = loadSnippets().map(function (s) { return { id: s.id, name: s.name, text: s.text }; });
+
+        const overlay = document.createElement('div');
+        overlay.id = SNIPPET_DIALOG_ID;
+        const dlg = document.createElement('div');
+        dlg.className = 'ka-snippet-dialog';
+        dlg.setAttribute('role', 'dialog');
+        dlg.setAttribute('aria-modal', 'true');
+        dlg.setAttribute('aria-labelledby', 'ka-snippet-dialog-title');
+        overlay.appendChild(dlg);
+
+        const h = document.createElement('h2');
+        h.id = 'ka-snippet-dialog-title';
+        h.textContent = 'Textbausteine';
+        dlg.appendChild(h);
+
+        const hint = document.createElement('p');
+        hint.className = 'ka-snippet-hint';
+        hint.textContent = 'Ein Klick auf einen Baustein hängt den Text mit einer Leerzeile ans Ende der ' +
+            'Beschreibung. Steht der Text schon drin, passiert nichts. Gespeichert werden die Bausteine ' +
+            'nur in diesem Browser.';
+        dlg.appendChild(hint);
+
+        const list = document.createElement('div');
+        list.className = 'ka-snippet-list';
+        dlg.appendChild(list);
+
+        function render(focusLast) {
+            list.textContent = '';
+            if (!draft.length) {
+                const empty = document.createElement('p');
+                empty.className = 'ka-snippet-hint';
+                empty.textContent = 'Noch keine Textbausteine.';
+                list.appendChild(empty);
+            }
+            draft.forEach(function (s, i) {
+                const row = document.createElement('div');
+                row.className = 'ka-snippet-row';
+                const nameLabel = document.createElement('label');
+                nameLabel.textContent = 'Name';
+                const name = document.createElement('input');
+                name.type = 'text';
+                name.className = 'ka-snippet-name';
+                name.maxLength = 60;
+                name.value = s.name;
+                name.placeholder = 'z. B. Privatverkauf';
+                name.oninput = function () { s.name = name.value; };
+                nameLabel.appendChild(name);
+                const textLabel = document.createElement('label');
+                textLabel.textContent = 'Text';
+                const text = document.createElement('textarea');
+                text.className = 'ka-snippet-text';
+                text.rows = 4;
+                text.maxLength = DESCRIPTION_MAX_LENGTH;
+                text.value = s.text;
+                text.oninput = function () { s.text = text.value; };
+                textLabel.appendChild(text);
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'ka-snippet-del';
+                del.textContent = 'Entfernen';
+                del.setAttribute('aria-label', 'Textbaustein ' + (s.name || (i + 1)) + ' entfernen');
+                del.onclick = function () { draft.splice(i, 1); render(false); };
+                row.appendChild(nameLabel);
+                row.appendChild(textLabel);
+                row.appendChild(del);
+                list.appendChild(row);
+            });
+            if (focusLast) {
+                const names = list.querySelectorAll('.ka-snippet-name');
+                if (names.length) names[names.length - 1].focus();
+            }
+        }
+
+        const actions = document.createElement('div');
+        actions.className = 'ka-snippet-actions';
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'ka-snippet-add';
+        add.textContent = 'Baustein hinzufügen';
+        add.onclick = function () {
+            draft.push({ id: makeSnippetId(), name: '', text: '' });
+            render(true);
+        };
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'ka-snippet-cancel';
+        cancel.textContent = 'Abbrechen';
+        const save = document.createElement('button');
+        save.type = 'button';
+        save.className = 'ka-snippet-save';
+        save.textContent = 'Speichern';
+        actions.appendChild(add);
+        actions.appendChild(cancel);
+        actions.appendChild(save);
+        dlg.appendChild(actions);
+
+        function close() {
+            overlay.remove();
+            if (opener && typeof opener.focus === 'function') { try { opener.focus(); } catch (e) {} }
+        }
+        cancel.onclick = close;
+        save.onclick = function () {
+            const cleaned = [];
+            draft.forEach(function (s) {
+                if (String(s.text).trim() === '') return;
+                cleaned.push({
+                    id: s.id,
+                    name: String(s.name).trim() || ('Baustein ' + (cleaned.length + 1)),
+                    text: String(s.text).trim()
+                });
+            });
+            if (!saveSnippets(cleaned)) {
+                showNotification('Textbausteine konnten nicht gespeichert werden.', 'error');
+                return;
+            }
+            close();
+            showNotification(cleaned.length + ' Textbaustein(e) gespeichert.', 'success');
+        };
+        overlay.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') { e.stopPropagation(); close(); }
+        });
+        overlay.addEventListener('click', function (e) {
+            if (e.target === overlay) close();
+        });
+
+        if (!draft.length) draft.push({ id: makeSnippetId(), name: '', text: '' });
+        render(false);
+        document.body.appendChild(overlay);
+        const firstField = dlg.querySelector('input, textarea');
+        if (firstField) firstField.focus();
+        return overlay;
+    }
+
     // === BUTTONS ERSTELLEN (Floating Toolbar, außerhalb React-DOM) ===
     let buttonCreateRetries = 0;
     const TOOLBAR_ID = 'ka-floating-toolbar';
@@ -2037,14 +2479,19 @@
             return;
         }
 
-        // "Anzeige aufgeben" (Schritt 1 und 2): nur mit Wiederherstellungs-
-        // Auftrag aktiv -- Hash #kaRestore=<adId> oder Marker aus Schritt 1.
-        // Ohne Auftrag bleibt es auch hier beim Werbeblocker.
+        // "Anzeige aufgeben" (Schritt 1 und 2): Wiederherstellung nur mit
+        // Auftrag -- Hash #kaRestore=<adId> oder Marker aus Schritt 1. Schritt 2
+        // bekommt immer die Textbaustein-Leiste; sie liegt ausserhalb des
+        // Formulars und aendert nichts ohne Klick.
         if (isPostAdStep1Page() || isPostAdStep2Page()) {
-            if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', handleRestorePages);
-            } else {
+            const onReady = function () {
                 handleRestorePages();
+                if (isPostAdStep2Page()) createSnippetBar();
+            };
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', onReady);
+            } else {
+                onReady();
             }
             return;
         }
@@ -2069,6 +2516,7 @@
                 duplicateAd();
             } else {
                 createButtons();
+                createSnippetBar();
             }
         }
 
@@ -2104,7 +2552,11 @@
             compareShippingOptions,
             applyImagesToForm, restoreFromSnapshot, handleRestorePages,
             smartRepublish, duplicateAd, findSaveButton, init, startPopupDismisser,
-            injectBannerBlockerStyles, isBatchMode
+            injectBannerBlockerStyles, isBatchMode,
+            SNIPPET_STORAGE_KEY, SNIPPET_BAR_ID, SNIPPET_DIALOG_ID, DESCRIPTION_MAX_LENGTH,
+            loadSnippets, saveSnippets, descriptionContainsSnippet, appendSnippetText,
+            findDescriptionField, insertSnippet, insertSnippetWithFeedback,
+            createSnippetBar, openSnippetMenu, closeSnippetMenu, openSnippetManager
         };
         return; // im Test-Kontext keine Initialisierung/Timer
     }

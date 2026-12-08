@@ -2,6 +2,10 @@
 
 Hauptscript (`kleinanzeigen-duplizieren.user.js`) und Helper (`helper.user.js`) haben getrennte Versionsnummern.
 
+## 3.13.0 — Dezember 2026
+
+- Neu: Textbausteine auf der Bearbeiten-Seite und in "Anzeige aufgeben": gespeicherte Absätze per Klick ans Ende der Beschreibung anhängen, mit Pflege-Dialog (Idee: @Magu2409, #90)
+
 ## 3.12.2 — Dezember 2026
 
 - Behoben: Fehlerseite unter der Adresse der Bestätigungsseite löste die Löschung des Originals aus

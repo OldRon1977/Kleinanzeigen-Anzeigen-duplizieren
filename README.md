@@ -2,7 +2,7 @@
 
 Zwei Userscripts für Tampermonkey, die auf kleinanzeigen.de Anzeigen duplizieren, neu einstellen, sichern und wiederherstellen.
 
-- **Hauptscript** (`kleinanzeigen-duplizieren.user.js`): arbeitet auf der Bearbeiten-Seite einer Anzeige, auf der Bestätigungsseite und – nur mit Wiederherstellungs-Auftrag – auf "Anzeige aufgeben". Auf allen anderen Seiten blendet es nur Werbung aus.
+- **Hauptscript** (`kleinanzeigen-duplizieren.user.js`): arbeitet auf der Bearbeiten-Seite einer Anzeige, auf der Bestätigungsseite und auf "Anzeige aufgeben" (Formular: Textbausteine; Wiederherstellen nur mit Auftrag). Auf allen anderen Seiten blendet es nur Werbung aus.
 - **Helper** (`helper.user.js`): arbeitet auf "Meine Anzeigen" – Buttons je Anzeige, Batch, Sicherung, Recovery und Wiederherstellen.
 
 ## Funktionen
@@ -15,6 +15,7 @@ Zwei Userscripts für Tampermonkey, die auf kleinanzeigen.de Anzeigen dupliziere
 - **Auswahl sichern**: ausgewählte Anzeigen samt Bildern als ZIP speichern, ohne sie zu ändern
 - **Verlängern**: ausgewählte Anzeigen kostenlos verlängern
 - **Wiederherstellen**: verlorene Anzeige aus Snapshot oder ZIP ins Formular "Anzeige aufgeben" eintragen; abgeschickt wird von Hand
+- **Textbausteine**: gespeicherte Absätze per Klick ans Ende der Beschreibung anhängen
 - **Banner- und Werbeblocker**: blendet Upsell-Optionen, Upsell-Popups und Werbung aus
 
 ## Installation
@@ -55,6 +56,15 @@ Anzeige öffnen → "Bearbeiten". Unten rechts erscheint eine Leiste mit zwei Bu
 
 - **Duplizieren**: speichert das Formular als neue Anzeige, das Original bleibt
 - **Smart neu einstellen**: nach einer Rückfrage wird die Anzeige neu angelegt und das Original gelöscht
+
+### Textbausteine
+
+Auf der Bearbeiten-Seite und im Formular "Anzeige aufgeben" steht unten links der Knopf **Textbaustein**. Er klappt die Liste der gespeicherten Bausteine auf; ein Klick hängt den Text mit einer Leerzeile ans Ende der Beschreibung. Gespeichert wird die Anzeige danach wie gewohnt von Hand.
+
+- Steht der Text schon in der Beschreibung (Zeilenumbrüche und Leerzeichen egal), wird nichts eingefügt.
+- Würde die Beschreibung länger als erlaubt (4000 Zeichen), wird nichts eingefügt und die Länge gemeldet.
+- **Verwalten …** in der Liste öffnet die Pflege: Name und Text je Baustein, hinzufügen, entfernen. Erst **Speichern** übernimmt die Änderungen. Ohne Bausteine öffnet der Knopf direkt die Pflege.
+- Die Bausteine liegen im `localStorage` von www.kleinanzeigen.de in diesem Browser (Schlüssel `ka-textbausteine`). Browserdaten löschen entfernt sie.
 
 ### Auf "Meine Anzeigen"
 
@@ -134,20 +144,22 @@ Nicht übernommen werden kostenpflichtige Extras, die Marketing-Einwilligung und
 
 Auf der Bearbeiten-Seite blendet das Hauptscript kostenpflichtige Feature-Optionen (Highlight, Galerie, Bumpup) und den Hinweis "Das Bearbeiten deiner Anzeige schiebt sie nicht wieder hoch" aus und klickt Upsell-Popups nach dem Speichern weg ("Ohne Hochschieben weiter", "Ohne Highlight weiter").
 
-Auf allen Seiten von kleinanzeigen.de blendet es Werbung aus: Seitenbanner, Billboards, Werbung über und in der Trefferliste, gesponserte Blöcke und Werbung in Merkliste, Nachrichten und Konto. Außerhalb von Bearbeiten-Seite, Bestätigungsseite und "Anzeige aufgeben" mit Wiederherstellungs-Auftrag hängt das Script dafür nur ein `<style>`-Element an. Der Cookie-Banner bleibt sichtbar. Die Selektoren stammen aus dem [Userscript von Andi (Zer089)](https://github.com/Zer089/Kleinanzeigen.de-Anzeige_duplizieren_neu_einstellen) (MIT).
+Auf allen Seiten von kleinanzeigen.de blendet es Werbung aus: Seitenbanner, Billboards, Werbung über und in der Trefferliste, gesponserte Blöcke und Werbung in Merkliste, Nachrichten und Konto. Außerhalb von Bearbeiten-Seite, Bestätigungsseite und "Anzeige aufgeben" hängt das Script dafür nur ein `<style>`-Element an. Der Cookie-Banner bleibt sichtbar. Die Selektoren stammen aus dem [Userscript von Andi (Zer089)](https://github.com/Zer089/Kleinanzeigen.de-Anzeige_duplizieren_neu_einstellen) (MIT).
 
 ## Berechtigungen und Daten
 
 - Hauptscript: `@grant none`. Helper: `@grant GM_openInTab` zum Öffnen und Schließen der Arbeits-Tabs, ersatzweise `window.open`.
 - Beide Scripts sprechen nur mit `www.kleinanzeigen.de` und `img.kleinanzeigen.de` (Bilder ohne Cookies). Es geht nichts an Dritte.
 - Snapshots und Sicherungen enthalten Titel, Beschreibung, Preis, Formularwerte (z. B. Kontaktname, PLZ), Kategorie, Attribute, Versand und Bilder. Nie gespeichert werden CSRF-Token, Felder mit Namen wie `csrf`, `token`, `jwt`, `session`, `password`, `auth`, Passwort- und Datei-Felder sowie signierte Bildadressen.
+- Textbausteine liegen im `localStorage` von www.kleinanzeigen.de (`ka-textbausteine`).
 - Snapshots liegen in IndexedDB (`ka-batch`) dieses Browsers, Sicherungen nur in der heruntergeladenen ZIP. Eine importierte ZIP verlässt den Browser nicht.
 
 ### Seiten
 
-- `p-anzeige-bearbeiten.html*` – Hauptscript: Buttons, Duplizieren, Neu-Einstellen
+- `p-anzeige-bearbeiten.html*` – Hauptscript: Buttons, Duplizieren, Neu-Einstellen, Textbausteine
 - `p-anzeige-aufgeben-bestaetigung.html*` – Hauptscript: Original löschen, Ergebnis an den Helper melden
 - `p-anzeige-aufgeben.html*`, `p-anzeige-aufgeben-schritt2.html*` – Hauptscript, nur mit Auftrag `#kaRestore=<adId>`: Formular aus dem Snapshot befüllen
+- `p-anzeige-aufgeben-schritt2.html*` – Hauptscript: Textbausteine
 - alle übrigen Seiten – Hauptscript: Werbeblocker
 - `m-meine-anzeigen.html*` – Helper
 
@@ -212,6 +224,7 @@ Auf allen Seiten von kleinanzeigen.de blendet es Werbung aus: Seitenbanner, Bill
 - **[Andi (Zer089)](https://github.com/Zer089/Kleinanzeigen.de-Anzeige_duplizieren_neu_einstellen)** – Alter mit Farbcode, Dashboard-Ansicht; Selektoren des Werbeblockers (MIT, Code übernommen)
 - **[AnzeigenChef](https://anzeigenchef-online.de/handhabung/)** – lange Pausen statt Sekunden-Abständen; Anzeigen 7 bis 14 Tage stehen lassen
 - **[halejok](https://github.com/halejok)** – Pause von mindestens 3 bis 5 Minuten
+- **[Magu2409](https://github.com/Magu2409)** – Textbausteine ([#90](https://github.com/OldRon1977/Kleinanzeigen-Anzeigen-duplizieren/issues/90))
 - **[Atom9989](https://github.com/Atom9989)** – Batch über alle Anzeigen, Farbcodierung nach Alter, Warnung bei jungen Anzeigen, frei wählbare Schnellwahl
 
 ## Lizenz
